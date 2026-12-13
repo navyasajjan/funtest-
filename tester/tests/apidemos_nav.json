@@ -1,0 +1,60 @@
+{
+  "name": "apidemos_nav",
+  "platform": "android",
+  "target": {
+    "app": "C:\\Users\\Sai Navya\\Downloads\\testing\\tester\\apks\\ApiDemos-debug.apk",
+    "device": "emulator-5554"
+  },
+  "goal": "scripted",
+  "created": "2026-12-12 21:14:18",
+  "steps": [
+    {
+      "tool": "tap",
+      "args": {},
+      "locator": {
+        "by": "desc",
+        "value": "Views"
+      }
+    },
+    {
+      "tool": "tap",
+      "args": {},
+      "locator": {
+        "by": "desc",
+        "value": "Controls"
+      }
+    },
+    {
+      "tool": "tap",
+      "args": {},
+      "locator": {
+        "by": "desc",
+        "value": "1. Light Theme"
+      }
+    },
+    {
+      "tool": "assert_text",
+      "args": {
+        "text": "Light Theme"
+      }
+    },
+    {
+      "tool": "back",
+      "args": {}
+    },
+    {
+      "tool": "back",
+      "args": {}
+    },
+    {
+      "tool": "back",
+      "args": {}
+    },
+    {
+      "tool": "assert_text",
+      "args": {
+        "text": "Animation"
+      }
+    }
+  ]
+}

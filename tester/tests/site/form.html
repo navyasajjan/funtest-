@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><title>Demo Shop - Contact</title>
+<nav><a href="list.html">Products</a> | <a href="console_error.html">Diagnostics</a> | <a href="/error500">Broken report</a> | <a href="index.html">Sign out</a></nav>
+<h1>Contact us</h1>
+<p id=hello></p>
+<form id=c>
+  <label for=name>Full name</label> <input id=name><br>
+  <label for=email>Email</label> <input id=email type=email placeholder="you@example.com"><br>
+  <label for=topic>Topic</label>
+  <select id=topic><option value="">Choose…</option><option>Billing</option><option>Shipping</option><option>Other</option></select><br>
+  <label for=msgbox>Message</label> <textarea id=msgbox></textarea><br>
+  <button type=submit>Submit</button>
+</form>
+<button type=button onclick="this.textContent='Account deleted!'">Delete account</button>
+<p id=done role=status></p>
+<script>
+const u = sessionStorage.getItem('user');
+if (!u) location.href = 'index.html';
+document.getElementById('hello').textContent = 'Welcome, ' + u;
+document.getElementById('c').onsubmit = (e) => {
+  e.preventDefault();
+  const n = document.getElementById('name').value.trim(), t = document.getElementById('topic').value;
+  document.getElementById('done').textContent = (n && t) ? 'Thanks ' + n + ', your message was sent.' : 'Please fill in name and topic.';
+};
+</script>

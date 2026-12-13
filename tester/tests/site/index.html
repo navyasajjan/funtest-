@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><title>Demo Shop - Sign in</title>
+<h1>Sign in</h1>
+<form id=f>
+  <label for=u>Username</label> <input id=u name=u autocomplete=off><br>
+  <label for=p>Password</label> <input id=p name=p type=password><br>
+  <button type=submit data-testid=login-btn>Sign in</button>
+</form>
+<p id=msg role=alert></p>
+<p><a href="https://example.com/help">Help (external site)</a></p>
+<script>
+document.getElementById('f').onsubmit = (e) => {
+  e.preventDefault();
+  const u = document.getElementById('u').value.trim(), p = document.getElementById('p').value;
+  if (!u || p.length < 4) { document.getElementById('msg').textContent = 'Invalid username or password'; return; }
+  sessionStorage.setItem('user', u);
+  location.href = 'form.html';
+};
+</script>

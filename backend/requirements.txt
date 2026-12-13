@@ -1,0 +1,11 @@
+fastapi==0.168.0
+uvicorn[standard]==0.56.0     # [standard] brings websockets, needed for the live-run socket
+psycopg[binary]==3.3.9      # 3.3.10 DLL is blocked by this PC's app-control policy; 3.3.9 is allowed
+psycopg-pool==3.3.4
+pydantic-settings==2.16.4
+playwright==1.65.2            # same as the OTT venv: reuses the Chromium build already allowed on this PC
+cryptography==51.0.1          # Fernet: logins and saved sessions are encrypted at rest
+anthropic==2.20.0             # optional AI layer (off per project until turned on)
+# tests
+pytest==9.2.0
+httpx==0.29.0                 # FastAPI TestClient

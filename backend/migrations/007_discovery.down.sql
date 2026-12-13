@@ -1,0 +1,3 @@
+ALTER TABLE screens DROP COLUMN IF EXISTS feature;
+DROP TABLE IF EXISTS transitions;
+DROP TABLE IF EXISTS learned_steps;

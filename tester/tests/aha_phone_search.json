@@ -1,0 +1,54 @@
+{
+  "name": "aha_phone_search",
+  "platform": "android",
+  "target": {
+    "app": "ahaflix.tv",
+    "device": "emulator-5554"
+  },
+  "goal": "scripted",
+  "created": "2026-12-12 21:26:50",
+  "steps": [
+    {
+      "tool": "tap",
+      "args": {},
+      "locator": {
+        "by": "desc",
+        "value": "Search"
+      }
+    },
+    {
+      "tool": "type",
+      "args": {
+        "text": "Premalu"
+      },
+      "locator": {
+        "by": "text",
+        "value": "Search"
+      }
+    },
+    {
+      "tool": "hide_keyboard",
+      "args": {}
+    },
+    {
+      "tool": "assert_text",
+      "args": {
+        "text": "Top Results"
+      }
+    },
+    {
+      "tool": "back",
+      "args": {}
+    },
+    {
+      "tool": "back",
+      "args": {}
+    },
+    {
+      "tool": "assert_text",
+      "args": {
+        "text": "My Aha"
+      }
+    }
+  ]
+}

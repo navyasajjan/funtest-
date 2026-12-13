@@ -1,0 +1,84 @@
+{
+  "name": "tv_settings",
+  "platform": "androidtv",
+  "target": {
+    "app": "com.android.tv.settings/.MainSettings",
+    "device": "emulator-5556"
+  },
+  "goal": "scripted",
+  "created": "2026-12-12 21:16:00",
+  "steps": [
+    {
+      "tool": "assert_focused",
+      "locator": {
+        "by": "text",
+        "value": "Network & Internet"
+      },
+      "note": "focus at start"
+    },
+    {
+      "tool": "focus",
+      "args": {},
+      "locator": {
+        "by": "text",
+        "value": "Display & Sound"
+      },
+      "keys": [
+        "down",
+        "down"
+      ],
+      "expect_focus": {
+        "by": "text",
+        "value": "Display & Sound"
+      }
+    },
+    {
+      "tool": "press",
+      "args": {
+        "key": "center"
+      },
+      "keys": [
+        "center"
+      ],
+      "expect_focus": {
+        "by": "text",
+        "value": "Resolution"
+      }
+    },
+    {
+      "tool": "assert_text",
+      "args": {
+        "text": "Advanced display settings"
+      },
+      "expect_focus": {
+        "by": "text",
+        "value": "Resolution"
+      }
+    },
+    {
+      "tool": "press",
+      "args": {
+        "key": "back"
+      },
+      "keys": [
+        "back"
+      ],
+      "expect_focus": {
+        "by": "text",
+        "value": "Display & Sound"
+      }
+    },
+    {
+      "tool": "assert_focused",
+      "args": {},
+      "locator": {
+        "by": "text",
+        "value": "Display & Sound"
+      },
+      "expect_focus": {
+        "by": "text",
+        "value": "Display & Sound"
+      }
+    }
+  ]
+}

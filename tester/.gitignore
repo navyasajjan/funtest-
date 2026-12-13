@@ -1,0 +1,6 @@
+.venv/
+reports/
+apks/
+__pycache__/
+.pytest_cache/
+.env

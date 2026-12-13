@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy index="0" class="hierarchy" width="1080" height="2400">
+  <androidx.compose.ui.platform.ComposeView class="androidx.compose.ui.platform.ComposeView" package="com.example.ott" bounds="[0,0][1080,2400]" displayed="true">
+    <android.view.View class="android.view.View" package="com.example.ott" clickable="true" bounds="[0,100][1080,1000]" displayed="true">
+      <android.view.View class="android.view.View" package="com.example.ott" content-desc="Big Movie" bounds="[40,900][400,990]" displayed="true"/>
+    </android.view.View>
+    <android.view.View class="android.view.View" package="com.example.ott" clickable="true" bounds="[900,20][1040,90]" displayed="true">
+      <android.view.View class="android.view.View" package="com.example.ott" content-desc="Search" bounds="[930,30][1010,80]" displayed="true"/>
+    </android.view.View>
+    <android.view.View class="android.view.View" package="com.example.ott" clickable="true" bounds="[0,2200][1080,2400]" displayed="true">
+      <android.view.View class="android.view.View" package="com.example.ott" clickable="true" bounds="[0,2200][360,2400]" displayed="true">
+        <android.widget.TextView class="android.widget.TextView" package="com.example.ott" text="Home" bounds="[100,2300][260,2350]" displayed="true"/>
+      </android.view.View>
+      <android.view.View class="android.view.View" package="com.example.ott" clickable="true" bounds="[360,2200][720,2400]" displayed="true">
+        <android.widget.TextView class="android.widget.TextView" package="com.example.ott" text="Movies" bounds="[460,2300][620,2350]" displayed="true"/>
+      </android.view.View>
+      <android.view.View class="android.view.View" package="com.example.ott" clickable="true" bounds="[720,2200][1080,2400]" displayed="true">
+        <android.widget.TextView class="android.widget.TextView" package="com.example.ott" text="Shows" bounds="[820,2300][980,2350]" displayed="true"/>
+      </android.view.View>
+    </android.view.View>
+  </androidx.compose.ui.platform.ComposeView>
+</hierarchy>

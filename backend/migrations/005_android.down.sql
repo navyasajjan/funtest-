@@ -1,0 +1,4 @@
+ALTER TABLE environments DROP COLUMN IF EXISTS package;
+ALTER TABLE environments DROP COLUMN IF EXISTS apk_size;
+ALTER TABLE environments DROP COLUMN IF EXISTS apk_sha256;
+ALTER TABLE environments DROP COLUMN IF EXISTS apk_path;
