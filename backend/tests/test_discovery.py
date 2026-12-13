@@ -2,7 +2,6 @@
 (features, links between screens, learned steps) for a website and an Android app."""
 import threading
 import time
-from types import SimpleNamespace
 
 from app.engine import ai as ai_mod
 from app.engine.ai import Advice, AiPlan, Labels, ScreenLabel, Verdict
@@ -11,6 +10,7 @@ from app.worker import run_one
 
 from .conftest import load_demo
 from .fake_android import FakeDevice
+from .test_ai import groq_reply
 from .test_android_api import apk_bytes, upload
 
 site = load_demo("site_login")
@@ -18,16 +18,16 @@ shop = load_demo("site_shop")
 
 
 class ScreenReadingClient:
-    """A stand-in for Claude that answers by reading the request, like the real one would."""
+    """A stand-in for the Groq client that answers by reading the request, like the real model would."""
 
     def __init__(self):
         self.calls: list[str] = []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
 
-    def _parse(self, **kw):
-        schema = kw["output_format"]
-        text = next(c["text"] for c in kw["messages"][0]["content"] if c["type"] == "text")
-        self.calls.append(schema.__name__)
+    def post(self, path, json):
+        schema = {s.__name__: s for s in (Advice, Labels, AiPlan)}.get(json["response_format"]["json_schema"]["name"])
+        content = json["messages"][1]["content"]
+        text = content if isinstance(content, str) else next(c["text"] for c in content if c["type"] == "text")
+        self.calls.append(json["response_format"]["json_schema"]["name"])
         if schema is Advice:
             el = next((ln.split(" ")[0] for ln in text.splitlines() if "] Yes, I am" in ln), None)
             ans = Advice(kind="age_gate", element=el, reason="an age gate") if el else Advice(kind="app", reason="the site")
@@ -38,7 +38,7 @@ class ScreenReadingClient:
             ans = AiPlan(cases=[])
         else:
             ans = Verdict(worked="yes", reason="fine")
-        return SimpleNamespace(parsed_output=ans, usage=SimpleNamespace(input_tokens=1000, output_tokens=200), stop_reason="end_turn")
+        return groq_reply(ans, (1000, 200))
 
 
 def _site_env(client, project, url, ai_mode="off"):

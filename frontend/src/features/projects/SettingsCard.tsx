@@ -9,7 +9,7 @@ import { ErrorBox } from "../../components/ui/StateViews";
 
 const AI: { value: AiMode; label: string; hint: string }[] = [
   { value: "off", label: "Off", hint: "Only fixed rules write and judge the tests. Nothing is sent to an AI." },
-  { value: "text", label: "Names only", hint: "Claude sees page titles and button names (never logins or passwords) and suggests extra tests." },
+  { value: "text", label: "Names only", hint: "The AI sees page titles and button names (never logins or passwords) and suggests extra tests." },
   { value: "screens", label: "Names and screenshots", hint: "Also looks at screenshots to double-check passes. It can only flag a doubt, never turn a failure into a pass." },
 ];
 const SAFETY: { value: SafetyMode; label: string; hint: string }[] = [

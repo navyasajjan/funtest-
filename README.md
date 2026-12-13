@@ -14,7 +14,7 @@ reports PASS / FAIL / BLOCKED / INCONCLUSIVE with evidence. The full design and 
 | 3 · Logins | Encrypted login per site; one-time code typed in the dashboard or made from an authenticator secret; saved encrypted session; re-login once when it expires; captcha stops | Done |
 | 4 · Video playback | Start, black screen, frozen picture, buffering, sound, subtitles, pause, seek: measured, not guessed | Done · demo video site: 6 of 6 right |
 | 5 · Android apps | APK upload (checked), install with adb, explore by tapping, crash / not-responding detection, tests per control | Built and tested on a scripted device; **not yet run on a real emulator or phone** (none on this PC) |
-| 6 · AI help | Off by default; Claude Opus 5.5 suggests extra tests (each trial-run; made-up steps dropped) and doubts weak passes; never upgrades a result; budget per run | Built and tested with a fake client; **not yet called live** (needs `ant auth login` or ANTHROPIC_API_KEY) |
+| 6 · AI help | Off by default; a Groq-hosted model suggests extra tests (each trial-run; made-up steps dropped) and doubts weak passes; never upgrades a result; budget per run | Built and tested with a fake client; **not yet called live** (needs GROQ_API_KEY) |
 | 7 · Day-to-day | Re-test failures; new failure / fixed / still failing; download a test as a runnable pytest + Playwright file; old evidence cleaned up | Done |
 | AI discovery ([AI_DISCOVERY_PLAN.md](AI_DISCOVERY_PLAN.md)) | Gets past pop-ups, language choosers, consent and login tabs on websites and Android: saved steps first, then rules, then AI (if on), then asks you once; Map tab with screens by feature and the links between them | Done |
 
@@ -37,7 +37,7 @@ cp .env.example .env                                  # then set SECRET_KEY (the
 .venv/Scripts/python demo_targets/site_ott/server.py 8767   # optional: demo video site (needs ffmpeg)
 
 # Android: install Android platform-tools (adb) and start an emulator; the first online device is used
-# AI (optional): ant auth login   # or set ANTHROPIC_API_KEY
+# AI (optional): set GROQ_API_KEY in backend/.env (GROQ_MODEL to change the model)
 
 cd ../frontend
 npm install

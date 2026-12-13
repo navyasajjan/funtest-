@@ -1,7 +1,4 @@
-"""Phase 6: the AI layer with a fake Claude client (no network, no cost) (T-AI-1..4)."""
-from types import SimpleNamespace
-
-import anthropic
+"""Phase 6: the AI layer with a fake Groq client (no network, no cost) (T-AI-1..4)."""
 import httpx
 import pytest
 
@@ -14,18 +11,26 @@ from .conftest import load_demo
 shop = load_demo("site_shop")
 
 
-class FakeClient:
-    def __init__(self, answers, usage=(1000, 500), stop="end_turn"):
-        self.answers, self.calls, self.usage, self.stop = list(answers), [], usage, stop
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
+def groq_reply(answer, usage=(1000, 500)):
+    """What Groq's chat completions endpoint returns: the answer as JSON text. A str answer is sent as is."""
+    text = answer if isinstance(answer, str) else answer.model_dump_json()
+    body = {"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": usage[0], "completion_tokens": usage[1]}}
+    return httpx.Response(200, json=body, request=httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions"))
 
-    def _parse(self, **kw):
-        self.calls.append(kw)
+
+class FakeClient:
+    """Stands in for the httpx client pointed at Groq. An int answer is an HTTP error status."""
+
+    def __init__(self, answers, usage=(1000, 500)):
+        self.answers, self.calls, self.usage = list(answers), [], usage
+
+    def post(self, path, json):
+        assert path == "/chat/completions"
+        self.calls.append(json)
         ans = self.answers.pop(0) if self.answers else None
-        if isinstance(ans, Exception):
-            raise ans
-        return SimpleNamespace(parsed_output=ans, usage=SimpleNamespace(input_tokens=self.usage[0], output_tokens=self.usage[1]),
-                               stop_reason=self.stop)
+        if isinstance(ans, int):
+            return httpx.Response(ans, request=httpx.Request("POST", "https://api.groq.com/openai/v1" + path))
+        return groq_reply(ans if ans is not None else "{}", self.usage)
 
 
 def ai(mode="text", budget=1.0, client=None, notes=None):
@@ -34,7 +39,8 @@ def ai(mode="text", budget=1.0, client=None, notes=None):
 
 
 def prompt_text(call) -> str:
-    return " ".join(c.get("text", "") for c in call["messages"][0]["content"])
+    content = call["messages"][1]["content"]
+    return content if isinstance(content, str) else " ".join(c.get("text", "") for c in content)
 
 
 def test_off_means_no_calls_at_all():
@@ -49,12 +55,13 @@ def test_request_shape_and_scrubbing():
     a, _ = ai(client=c)
     a.propose_cases("- https://shop.test/ password hunter2", ["Open home"])
     kw = c.calls[0]
-    assert kw["model"] == "claude-opus-5-5" and kw["fallbacks"] == "default" and kw["output_format"] is AiPlan
+    assert kw["model"] and kw["response_format"]["json_schema"]["name"] == "AiPlan"
+    assert kw["messages"][0]["role"] == "system" and isinstance(kw["messages"][1]["content"], str)  # text only: a plain string
     assert "hunter2" not in prompt_text(kw) and "•••" in prompt_text(kw)
 
 
 def test_budget_cap_stops_further_calls():
-    c = FakeClient([AiPlan(cases=[]), AiPlan(cases=[])], usage=(100_000, 10_000))  # $0.40 + $0.20 = $0.60 a call
+    c = FakeClient([AiPlan(cases=[]), AiPlan(cases=[])], usage=(5_000_000, 500_000))  # $0.55 + $0.17 = $0.72 a call
     a, notes = ai(budget=1.0, client=c)
     a.propose_cases("m", [])
     a.propose_cases("m", [])
@@ -62,21 +69,23 @@ def test_budget_cap_stops_further_calls():
     assert len(c.calls) == 2 and not a.on and any("budget" in n for n in notes)
 
 
-def test_refusal_and_auth_errors_mean_no_help_not_a_crash():
-    c = FakeClient([AiPlan(cases=[])], stop="refusal")
+def test_bad_answers_and_errors_mean_no_help_not_a_crash():
+    c = FakeClient(['{"cases": "not a list"}', 429, AiPlan(cases=[])])
     a, notes = ai(client=c)
-    assert a.propose_cases("m", []) == [] and any("declined" in n for n in notes)
-    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-    c2 = FakeClient([anthropic.AuthenticationError("no key", response=httpx.Response(401, request=req), body=None)])
-    a2, notes2 = ai(client=c2)
-    assert a2.propose_cases("m", []) == [] and not a2.on and any("credentials" in n for n in notes2)
+    assert a.propose_cases("m", []) == [] and any("did not fit" in n for n in notes)
+    assert a.propose_cases("m", []) == [] and any("HTTP 429" in n for n in notes) and a.on  # rate limit: skip, stay on
+    a2, notes2 = ai(client=FakeClient([401]))
+    assert a2.propose_cases("m", []) == [] and not a2.on and any("GROQ_API_KEY" in n for n in notes2)
+    a3, notes3 = ai(client=None)  # no key configured
+    assert a3.propose_cases("m", []) == [] and not a3.on and any("GROQ_API_KEY" in n for n in notes3)
 
 
 def test_second_look_only_with_screens():
     c = FakeClient([Verdict(worked="no", reason="error banner")])
     assert ai(mode="text", client=c)[0].second_look("t", {}, b"img") is None and not c.calls
     v = ai(mode="screens", client=c)[0].second_look("t", {"dom_changes": True}, b"\xff\xd8img")
-    assert v.worked == "no" and c.calls[0]["messages"][0]["content"][0]["type"] == "image"
+    part = c.calls[0]["messages"][1]["content"][0]
+    assert v.worked == "no" and part["type"] == "image_url" and part["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
 
 # ── End to end on the demo shop ─────────────────────────────────────────────

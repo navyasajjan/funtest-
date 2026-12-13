@@ -1,6 +1,6 @@
 """The optional AI layer (PLAN Phase 6). Off unless the project turns it on; fixed rules still decide PASS/FAIL.
 
-- propose_cases: Claude reads the app map (titles, headings, control names; never page text from login pages, never
+- propose_cases: the model reads the app map (titles, headings, control names; never page text from login pages, never
   passwords or codes) and proposes extra tests in the engine's own step format. Every proposal is schema-checked,
   must stay on the app's site, and gets a trial run: a proposal whose steps don't exist on the page is dropped.
 - second_look: with ai_mode "screens", a PASS on a weak expectation gets a look at its last screenshot. Only a clear
@@ -14,16 +14,16 @@ import logging
 from collections.abc import Callable
 from typing import Any, Literal
 
-import anthropic
-from pydantic import BaseModel, Field
+import httpx
+from pydantic import BaseModel, Field, ValidationError
 
+from app.core.config import get_settings
 from app.testcases.schemas import Expected, Step
 
 log = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5-5"
-USD_PER_M_IN, USD_PER_M_OUT = 4.00, 20.00
-FALLBACK_BETA = "server-side-fallback-2026-07-01"  # a policy decline is re-run on a fallback model, same call
+GROQ_URL = "https://api.groq.com/openai/v1"
+USD_PER_M_IN, USD_PER_M_OUT = 0.11, 0.34  # shortcut: rough Groq price, not checked for qwen3.8-27b; set from console.groq.com pricing
 
 SYSTEM = """You help test websites. You get a map of a site that an automated explorer built, and you write extra
 functional tests a careful human tester would add: realistic user journeys across pages, and checks the explorer's
@@ -115,9 +115,8 @@ class Budget:
     def __init__(self, usd: float):
         self.usd, self.spent = usd, 0.0
 
-    def charge(self, usage: Any) -> None:
-        tokens_in = (getattr(usage, "input_tokens", 0) or 0) + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
-        self.spent += tokens_in * USD_PER_M_IN / 1e6 + (getattr(usage, "output_tokens", 0) or 0) * USD_PER_M_OUT / 1e6
+    def charge(self, usage: dict[str, Any]) -> None:
+        self.spent += (usage.get("prompt_tokens") or 0) * USD_PER_M_IN / 1e6 + (usage.get("completion_tokens") or 0) * USD_PER_M_OUT / 1e6
 
     @property
     def left(self) -> bool:
@@ -125,7 +124,14 @@ class Budget:
 
 
 def default_client() -> Any:
-    return anthropic.Anthropic()  # ANTHROPIC_API_KEY, or an `ant auth login` profile
+    """None without a key, which turns AI off for the run."""
+    key = get_settings().groq_api_key
+    return httpx.Client(base_url=GROQ_URL, headers={"Authorization": f"Bearer {key}"}, timeout=90) if key else None
+
+
+def image(screenshot: bytes) -> dict[str, Any]:
+    kind = "image/png" if screenshot[:4] == b"\x89PNG" else "image/jpeg"
+    return {"type": "image_url", "image_url": {"url": f"data:{kind};base64,{base64.b64encode(screenshot).decode()}"}}
 
 
 class Ai:
@@ -138,7 +144,7 @@ class Ai:
     def on(self) -> bool:
         return self.mode != "off" and self.off_reason is None
 
-    def _call(self, content: list[dict[str, Any]], schema: type[BaseModel], effort: str, system: str = SYSTEM,
+    def _call(self, content: list[dict[str, Any]], schema: type[BaseModel], system: str = SYSTEM,
               budgeted: bool = True) -> Any:
         """budgeted=False: no spending cap (exploring is limited by its step budget instead)."""
         if not self.on:
@@ -147,43 +153,56 @@ class Ai:
             self.off_reason = f"the AI budget for this run (${self.budget.usd:.2f}) is spent"
             self.note(f"AI stopped: {self.off_reason}")
             return None
+        self._client = self._client or self._factory()
+        if self._client is None:
+            return self._no_key()
+        # text-only requests go as a plain string: some Groq models reject a list of parts without images
+        user: Any = content if any(c["type"] != "text" for c in content) else "\n\n".join(c["text"] for c in content)
         try:
-            self._client = self._client or self._factory()
-            resp = self._client.beta.messages.parse(
-                model=MODEL, max_tokens=16000, betas=[FALLBACK_BETA], fallbacks="default",
-                output_config={"effort": effort}, system=system,
-                messages=[{"role": "user", "content": content}], output_format=schema)
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-            self.off_reason = "no working Claude API credentials (run `ant auth login` or set ANTHROPIC_API_KEY)"
-            self.note(f"AI off for this run: {self.off_reason}")
-            log.info("AI auth failed: %s", type(e).__name__)
+            r = self._client.post("/chat/completions", json={
+                "model": get_settings().groq_model, "max_completion_tokens": 8000, "temperature": 0.2,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "response_format": {"type": "json_schema",
+                                    "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}})
+            r.raise_for_status()
+            data = r.json()
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (401, 403):
+                return self._no_key()
+            self.note(f"AI call skipped: HTTP {e.response.status_code}")  # rate limit, overload, bad request
             return None
-        except anthropic.APIError as e:  # rate limit, overload, connection: skip AI, keep testing
+        except httpx.HTTPError as e:  # connection or timeout: skip AI, keep testing
             self.note(f"AI call skipped: {type(e).__name__}")
             return None
-        self.budget.charge(resp.usage)
-        if resp.stop_reason == "refusal":
-            self.note("The AI declined this request; continuing without it.")
+        self.budget.charge(data.get("usage") or {})
+        try:
+            return schema.model_validate_json(data["choices"][0]["message"]["content"] or "")
+        except (KeyError, IndexError, ValidationError):
+            self.note("The AI answer did not fit the expected shape; continuing without it.")
             return None
-        return resp.parsed_output
+
+    def _no_key(self) -> None:
+        self.off_reason = "no working Groq API key (set GROQ_API_KEY in backend/.env)"
+        self.note(f"AI off for this run: {self.off_reason}")
+        return None
 
     def propose_cases(self, app_map: str, existing: list[str]) -> list[AiCase]:
         text = (f"{STEP_HELP}\n\nSite map:\n{self.scrub(app_map)}\n\nTests that already exist (don't repeat them):\n"
                 + "\n".join(f"- {self.scrub(t)}" for t in existing[:200]) + "\n\nPropose up to 8 new tests.")
-        plan = self._call([{"type": "text", "text": text}], AiPlan, "medium")
+        plan = self._call([{"type": "text", "text": text}], AiPlan)
         return list(plan.cases) if plan else []
 
     def second_look(self, title: str, expected: dict[str, Any], screenshot: bytes) -> Verdict | None:
         if self.mode != "screens":
             return None
         content = [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(screenshot).decode()}},
+            image(screenshot),
             {"type": "text", "text": self.scrub(
                 f"An automated check passed this test: “{title}” (expectation: {json.dumps(expected)}). The image is "
                 "the screen after the last step. Does the screen show the feature actually worked? Answer no only if "
                 "it clearly did not (an error, an empty or broken view, the wrong page); otherwise yes or unsure.")},
         ]
-        return self._call(content, Verdict, "low")
+        return self._call(content, Verdict)
 
 
     def understand(self, screen: str, goal: str, screenshot: bytes | None) -> Advice | None:
@@ -191,27 +210,23 @@ class Ai:
         element exists, is not a never-press word, and that pressing it changes the screen."""
         content: list[dict[str, Any]] = []
         if screenshot:
-            kind = "image/png" if screenshot[:4] == b"\x89PNG" else "image/jpeg"
-            content.append({"type": "image", "source": {"type": "base64", "media_type": kind,
-                                                         "data": base64.b64encode(screenshot).decode()}})
+            content.append(image(screenshot))
         content.append({"type": "text", "text": self.scrub(f"Goal: {goal}\n\n{screen}")})
-        return self._call(content, Advice, "low", ONBOARD_SYSTEM)
+        return self._call(content, Advice, ONBOARD_SYSTEM)
 
     def next_step(self, screen: str, tried: list[str], screenshot: bytes | None) -> NextStep | None:
         """One exploring step: read the screen and pick the next element. Called once per step; the caller checks the
         pick is a real, allowed element and counts every call against the run's step budget."""
         content: list[dict[str, Any]] = []
         if screenshot and self.mode == "screens":
-            kind = "image/png" if screenshot[:4] == b"\x89PNG" else "image/jpeg"
-            content.append({"type": "image", "source": {"type": "base64", "media_type": kind,
-                                                         "data": base64.b64encode(screenshot).decode()}})
+            content.append(image(screenshot))
         done = "\n".join(f"- {t}" for t in tried[-40:]) or "(nothing yet)"
         content.append({"type": "text", "text": self.scrub(f"{screen}\n\nAlready pressed on this kind of screen:\n{done}")})
-        return self._call(content, NextStep, "low", EXPLORE_SYSTEM, budgeted=False)
+        return self._call(content, NextStep, EXPLORE_SYSTEM, budgeted=False)
 
     def label_screens(self, app_map: str) -> dict[str, str]:
         """screen key → feature name. Names group screens and name tests; they never decide a result."""
-        out = self._call([{"type": "text", "text": self.scrub(app_map)}], Labels, "low", FEATURE_SYSTEM)
+        out = self._call([{"type": "text", "text": self.scrub(app_map)}], Labels, FEATURE_SYSTEM)
         return {x.screen: x.feature.strip() for x in out.labels} if out else {}
 
 
