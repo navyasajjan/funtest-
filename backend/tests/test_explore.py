@@ -1,9 +1,11 @@
 """Exploring by pressing (EXPLORER_PLAN v3, phases 3-4): one AI call per step within max_steps, rejected picks count,
 no caching per screen type, and a replay that makes zero AI calls."""
-from types import SimpleNamespace
-
+import psycopg
 import pytest
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
+from app.discovery import repo as discovery
 from app.engine import ai as ai_mod
 from app.engine.ai import Ai, NextStep
 from app.engine.android import device as devices
@@ -13,6 +15,7 @@ from app.worker import run_one
 
 from .conftest import load_demo
 from .fake_android import FakeDevice
+from .test_ai import groq_reply
 from .test_android_api import apk_bytes, upload
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -59,13 +62,12 @@ class FakeLLM:
 
     def __init__(self, picks):
         self.picks, self.calls = list(picks), 0
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
 
-    def _parse(self, **kw):
+    def post(self, path, json):
         self.calls += 1
         el = self.picks.pop(0) if self.picks else "a1"
-        out = NextStep(app_type="streaming", screen_kind="home", summary="a screen", element=el, level=1, reason="main navigation")
-        return SimpleNamespace(parsed_output=out, usage=SimpleNamespace(input_tokens=10, output_tokens=10), stop_reason="end_turn")
+        return groq_reply(NextStep(app_type="streaming", screen_kind="home", summary="a screen", element=el, level=1,
+                                   reason="main navigation"), (10, 10))
 
 
 def test_rules_press_navigation_first_and_record_every_step(tmp_path):
@@ -210,3 +212,27 @@ def test_web_explorer_finds_what_a_link_crawler_cannot(client, project, spa_url)
     assert by["Movies"]["element"]["properties"]["in_nav"] is True
     assert all(a["has_before"] and a["has_after"] for a in by.values() if a["status"] != "blocked")
     assert by["Movies"]["element"]["bounds"]
+
+
+def test_a_screen_shows_the_latest_ai_reading(client, project, database):
+    """The AI's reading is stored per action; the screen page shows the newest one taken on that screen."""
+    pid = project()["id"]
+    app = client.post(f"/api/projects/{pid}/apps", json={"name": "A", "environment": {"base_url": "https://example.com"}}).json()
+    env = app["environments"][0]["id"]
+    client.post(f"/api/projects/{pid}/apps/environments/{env}/approve", json={"note": "our own demo site"})
+    r = client.post(f"/api/projects/{pid}/runs", json={"kind": "explore", "environment_id": env})
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    with psycopg.connect(database, autocommit=True, row_factory=dict_row) as con:
+        mid = con.execute("INSERT INTO app_models (app_id, environment_id, run_id, version) VALUES (%s, %s, %s, 1) RETURNING id",
+                          (app["id"], env, rid)).fetchone()["id"]
+        sid = con.execute("INSERT INTO screens (model_id, fingerprint, url, template) VALUES (%s, 'fp1', 'https://example.com/', '/') "
+                          "RETURNING id", (mid,)).fetchone()["id"]
+        other = con.execute("INSERT INTO screens (model_id, fingerprint, url, template) VALUES (%s, 'fp2', 'https://example.com/x', '/x') "
+                            "RETURNING id", (mid,)).fetchone()["id"]
+        for seq, summary in ((1, "old"), (2, "new")):
+            con.execute("INSERT INTO actions (run_id, app_id, seq, phase, connector, kind, from_screen, understanding) "
+                        "VALUES (%s, %s, %s, 'explore', 'playwright', 'tap', '/', %s)", (rid, app["id"], seq, Jsonb({"summary": summary})))
+        assert discovery.screen(con, app["id"], mid, sid)["understanding"] == {"summary": "new"}
+        assert discovery.screen(con, app["id"], mid, other)["understanding"] is None  # nothing was read on that screen
+        assert [s["understanding"] for s in discovery.screens(con, mid)] == [{"summary": "new"}, None]

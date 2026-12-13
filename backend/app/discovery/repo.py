@@ -190,16 +190,23 @@ def overview(con: Connection, project_id: int, app_id: int) -> dict[str, Any]:
     return out
 
 
+# The AI's reading is stored on each action it takes; a screen shows the latest one taken on it (actions name a screen
+# by page template on the web and by fingerprint on Android, see engine.observe).
+UNDERSTANDING = """COALESCE(s.understanding, (SELECT a.understanding FROM actions a JOIN app_models m ON m.app_id = a.app_id
+                   WHERE m.id = s.model_id AND a.understanding IS NOT NULL AND a.from_screen IN (s.fingerprint, s.template)
+                   ORDER BY a.id DESC LIMIT 1)) AS understanding"""
+
+
 def screens(con: Connection, model_id: int) -> list[dict[str, Any]]:
-    return con.execute("""SELECT s.id, s.fingerprint, s.url, s.template, s.title, s.feature, s.samples,
-                                 (s.facts->>'level')::int AS level, s.understanding, s.screenshot IS NOT NULL AS has_screenshot,
+    return con.execute(f"""SELECT s.id, s.fingerprint, s.url, s.template, s.title, s.feature, s.samples,
+                                 (s.facts->>'level')::int AS level, {UNDERSTANDING}, s.screenshot IS NOT NULL AS has_screenshot,
                                  (SELECT count(*) FROM elements e WHERE e.screen_id = s.id) AS elements
                           FROM screens s WHERE s.model_id = %s ORDER BY s.id""", (model_id,)).fetchall()
 
 
 def screen(con: Connection, app_id: int, model_id: int, screen_id: int) -> dict[str, Any] | None:
-    s = con.execute("""SELECT id, fingerprint, url, template, title, feature, samples, facts, understanding,
-                              screenshot IS NOT NULL AS has_screenshot FROM screens WHERE id = %s AND model_id = %s""",
+    s = con.execute(f"""SELECT s.id, s.fingerprint, s.url, s.template, s.title, s.feature, s.samples, s.facts, {UNDERSTANDING},
+                              s.screenshot IS NOT NULL AS has_screenshot FROM screens s WHERE s.id = %s AND s.model_id = %s""",
                     (screen_id, model_id)).fetchone()
     if not s:
         return None
